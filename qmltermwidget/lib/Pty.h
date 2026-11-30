@@ -13,6 +13,11 @@
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00
 #endif
+// ConPTY (HPCON, CreatePseudoConsole, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE) is only
+// declared by the SDK when NTDDI_VERSION >= Windows 10 1809 (RS5).
+#ifndef NTDDI_VERSION
+#define NTDDI_VERSION 0x0A000006
+#endif
 #include <windows.h>
 
 namespace Konsole {
