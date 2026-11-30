@@ -51,48 +51,62 @@ jobs:
           $ErrorActionPreference = 'Stop'
           try {
             $exe = Get-ChildItem -Recurse build -Filter cool-retro-term.exe | Select-Object -First 1
-            if (-not $exe) { throw "cool-retro-term.exe not found under build/ - the compile step did not produce it" }
-            $dir = $exe.DirectoryName
-            $plugin = Get-ChildItem -Recurse build -Directory -Filter QMLTermWidget | Select-Object -First 1
-            if (-not $plugin) { throw "QMLTermWidget plugin folder not found under build/" }
+            if (-not $exe) { throw "cool-retro-term.exe not found under build/" }
+
+            # -Filter is case-insensitive on Windows and would also match build\qmltermwidget (the qmake build dir).
+            # The real plugin output dir is exactly 'QMLTermWidget' and contains qmltermwidget.dll.
+            $plugin = Get-ChildItem -Recurse build -Directory |
+              Where-Object { $_.Name -ceq 'QMLTermWidget' -and (Test-Path (Join-Path $_.FullName 'qmltermwidget.dll')) } |
+              Select-Object -First 1
+            if (-not $plugin) { throw "QMLTermWidget plugin folder (with qmltermwidget.dll) not found under build/" }
             Write-Host "exe:    $($exe.FullName)"
             Write-Host "plugin: $($plugin.FullName)"
 
-            # 1. Our QML plugin. main.cpp adds <exe dir>/qmltermwidget to the import path.
-            New-Item -ItemType Directory -Force "$dir\qmltermwidget" | Out-Null
-            Copy-Item $plugin.FullName "$dir\qmltermwidget\QMLTermWidget" -Recurse -Force
+            # Stage in a clean folder OUTSIDE build/ so we never copy a folder into itself.
+            $stage = Join-Path $PWD 'deploy'
+            if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+            New-Item -ItemType Directory -Force $stage | Out-Null
+            Copy-Item $exe.FullName $stage
 
-            # 2. Qt plugins + core DLLs (no qmlimportscanner: it hangs on Qt 6.10)
+            # main.cpp adds <exe dir>/qmltermwidget to the QML import path
+            New-Item -ItemType Directory -Force "$stage\qmltermwidget" | Out-Null
+            Copy-Item $plugin.FullName "$stage\qmltermwidget\QMLTermWidget" -Recurse -Force
+            Write-Host "staged plugin"
+
+            # Qt plugins + core DLLs, no qmlimportscanner
             $env:QML_IMPORT_PATH = ""
             $env:QML2_IMPORT_PATH = ""
-            windeployqt --release --no-quick-import --no-translations --no-system-d3d-compiler --no-opengl-sw $exe.FullName
+            windeployqt --release --no-quick-import --no-translations --no-system-d3d-compiler --no-opengl-sw "$stage\cool-retro-term.exe"
             if ($LASTEXITCODE -ne 0) { throw "windeployqt failed ($LASTEXITCODE)" }
+            Write-Host "windeployqt done"
 
-            # 3. QML modules the app imports
+            # QML modules the app imports
             $qml = Join-Path $env:QT_ROOT_DIR 'qml'
-            New-Item -ItemType Directory -Force "$dir\qml" | Out-Null
+            New-Item -ItemType Directory -Force "$stage\qml" | Out-Null
             foreach ($m in 'QtQuick','QtQml','QtCore','Qt5Compat','Qt') {
               $src = Join-Path $qml $m
-              if (Test-Path $src) { Copy-Item $src "$dir\qml\$m" -Recurse -Force }
+              if (Test-Path $src) { Copy-Item $src "$stage\qml\$m" -Recurse -Force }
             }
+            Write-Host "qml modules copied"
 
-            # 4. DLLs those QML plugins need (release only)
+            # DLLs those QML plugins need (release only)
             Get-ChildItem "$env:QT_ROOT_DIR\bin" -Filter 'Qt6*.dll' | ForEach-Object {
               $isDebug = $_.Name -match 'd\.dll$' -and (Test-Path (Join-Path $_.DirectoryName ($_.Name -replace 'd\.dll$', '.dll')))
-              if (-not $isDebug) { Copy-Item $_.FullName $dir -Force }
+              if (-not $isDebug) { Copy-Item $_.FullName $stage -Force }
             }
+            Write-Host "Qt dlls copied"
 
-            # 5. Trim
-            Get-ChildItem $dir -Recurse -Include *.pdb, *.lib, *.exp, *.obj, *.cpp, *.h, *.res, Makefile* -File -ErrorAction SilentlyContinue | Remove-Item -Force
+            # Trim
+            Get-ChildItem $stage -Recurse -File -Include *.pdb, *.lib, *.exp, *.obj, *.cpp, *.h, *.res, Makefile* -ErrorAction SilentlyContinue | Remove-Item -Force
             foreach ($m in 'QtQuick\Pdf','QtQuick\Scene2D','QtQuick\Scene3D','QtQuick\Particles','QtQuick\VirtualKeyboard','QtQuick3D','QtQml\XmlListModel') {
-              Remove-Item "$dir\qml\$m" -Recurse -Force -ErrorAction SilentlyContinue
+              Remove-Item "$stage\qml\$m" -Recurse -Force -ErrorAction SilentlyContinue
             }
 
-            # 6. Extras + package
-            Copy-Item retroplay\target\release\retroplay.exe $dir
-            Copy-Item retro-player.bat $dir
+            # Extras + package
+            Copy-Item retroplay\target\release\retroplay.exe $stage
+            Copy-Item retro-player.bat $stage
             if (Test-Path cool-retro-term-windows.zip) { Remove-Item cool-retro-term-windows.zip }
-            Compress-Archive -Path "$dir\*" -DestinationPath cool-retro-term-windows.zip -Force
+            Compress-Archive -Path "$stage\*" -DestinationPath cool-retro-term-windows.zip -Force
             Get-Item cool-retro-term-windows.zip | Select-Object Name, Length
           } catch {
             Write-Host "::error::Deploy failed: $($_.Exception.Message)"
