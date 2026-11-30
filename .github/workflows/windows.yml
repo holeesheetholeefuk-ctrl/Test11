@@ -1,0 +1,52 @@
+name: Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [master, main]
+
+jobs:
+  build-windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.10.0
+          arch: win64_msvc2022_64
+          modules: qt5compat qtshadertools
+          setup-python: false
+          cache: true
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Build cool-retro-term
+        shell: cmd
+        run: |
+          mkdir build
+          cd build
+          qmake CONFIG+=release ..\cool-retro-term.pro
+          nmake
+
+      - name: Build retroplay
+        shell: pwsh
+        run: cargo build --release --manifest-path retroplay/Cargo.toml
+
+      - name: Deploy
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse build -Filter cool-retro-term.exe | Select-Object -First 1
+          $dir = $exe.DirectoryName
+          $plugin = Get-ChildItem -Recurse build -Directory -Filter QMLTermWidget | Select-Object -First 1
+          New-Item -ItemType Directory -Force "$dir\qmltermwidget" | Out-Null
+          Copy-Item $plugin.FullName "$dir\qmltermwidget\QMLTermWidget" -Recurse
+          $env:QML_IMPORT_PATH = "$dir\qmltermwidget"
+          windeployqt --release --qmldir app\qml $exe.FullName
+          Copy-Item retroplay\target\release\retroplay.exe $dir
+          Copy-Item retro-player.bat $dir
+          Compress-Archive -Path "$dir\*" -DestinationPath cool-retro-term-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cool-retro-term-windows
+          path: cool-retro-term-windows.zip

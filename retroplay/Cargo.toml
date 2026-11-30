@@ -1,0 +1,16 @@
+[package]
+name = "retroplay"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ratatui = "0.28"
+crossterm = "0.28"
+rodio = { version = "0.19", default-features = false, features = ["symphonia-all"] }
+lofty = "0.21"
+walkdir = "2"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
