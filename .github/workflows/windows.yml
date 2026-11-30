@@ -34,6 +34,7 @@ jobs:
 
       - name: Deploy
         shell: pwsh
+        timeout-minutes: 20
         run: |
           $exe = Get-ChildItem -Recurse build -Filter cool-retro-term.exe | Select-Object -First 1
           $dir = $exe.DirectoryName
@@ -41,11 +42,19 @@ jobs:
           New-Item -ItemType Directory -Force "$dir\qmltermwidget" | Out-Null
           Copy-Item $plugin.FullName "$dir\qmltermwidget\QMLTermWidget" -Recurse
           $env:QML_IMPORT_PATH = "$dir\qmltermwidget"
-          windeployqt --release --qmldir app\qml $exe.FullName
+          $p = Start-Process windeployqt -ArgumentList @('--release','--qmldir','app\qml',$exe.FullName) -NoNewWindow -PassThru
+          if (-not $p.WaitForExit(240000)) {
+            Write-Host "windeployqt hung, using fallback"
+            $p.Kill($true)
+            Get-Process qmlimportscanner -ErrorAction SilentlyContinue | Stop-Process -Force
+            windeployqt --release --no-quick-import $exe.FullName
+            Copy-Item "$env:QT_ROOT_DIR\qml" "$dir\qml" -Recurse -Force
+            Copy-Item "$env:QT_ROOT_DIR\bin\Qt6*.dll" $dir -Force
+          }
           Copy-Item retroplay\target\release\retroplay.exe $dir
           Copy-Item retro-player.bat $dir
-          Compress-Archive -Path "$dir\*" -DestinationPath cool-retro-term-windows.zip
-
+          tar -a -c -f cool-retro-term-windows.zip -C $dir .
+          Get-Item cool-retro-term-windows.zip | Select-Object Name, Length
       - uses: actions/upload-artifact@v4
         with:
           name: cool-retro-term-windows
