@@ -91,3 +91,6 @@ for(rgb_shift, BINARY_FLAGS) {
     }
 }
 PRE_TARGETDEPS += $${VARIANT_OUTPUTS}
+
+# Parallel compile with MSVC (nmake itself is single-threaded)
+win32-msvc*: QMAKE_CXXFLAGS += /MP
