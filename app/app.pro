@@ -13,6 +13,7 @@ SOURCES += \
     $$PWD/../KDSingleApplication/src/kdsingleapplication.cpp \
     $$PWD/../KDSingleApplication/src/kdsingleapplication_localsocket.cpp
 DEFINES += KDSINGLEAPPLICATION_STATIC_BUILD
+win32: LIBS += -ladvapi32 -luser32
 
 DESTDIR = $$OUT_PWD/../
 
